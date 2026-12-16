@@ -98,6 +98,8 @@ We wanted something performant, remote-ready, and truly open. If we ever go the 
 
 ## Contributing
 
+For a startup performance report, consult the [profiling script](scripts/profile-startup-modules.mjs) and remove private paths from shared traces. For a vulnerability, follow the [security policy](SECURITY.md).
+
 We have limited review capacity. Small, focused fixes are the most likely to be merged. Features need an approved discussion first.
 
 - Read [CONTRIBUTING.md](./CONTRIBUTING.md) before you report a bug or open a pull request.
