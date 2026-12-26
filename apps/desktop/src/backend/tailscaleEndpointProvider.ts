@@ -6,6 +6,7 @@ import type {
 } from "@t3tools/contracts/remoteAccess";
 import {
   buildTailscaleHttpsBaseUrl,
+  DEFAULT_TAILSCALE_SERVE_PORT,
   isTailscaleIpv4Address,
   parseTailscaleStatus,
   probeTailscaleHttpsEndpoint,
@@ -158,6 +159,21 @@ const resolveTailscaleMagicDnsAdvertisedEndpoint = Effect.fn(
   );
 });
 
+// Serve listens on the Tailscale addresses only, ahead of the backend: with HTTPS answering on the
+// backend's own port, plain HTTP to those addresses gets a 400. A VPN address is unaffected.
+const withholdTailscaleIpEndpointsServedAsHttps = (
+  endpoints: readonly AdvertisedEndpoint[],
+): readonly AdvertisedEndpoint[] =>
+  endpoints.map((endpoint) =>
+    endpoint.provider.id === TAILSCALE_ENDPOINT_PROVIDER.id
+      ? {
+          ...endpoint,
+          status: "unavailable",
+          description: "Tailscale Serve uses this port for HTTPS. Use Tailscale HTTPS instead.",
+        }
+      : endpoint,
+  );
+
 export const resolveTailscaleAdvertisedEndpoints = Effect.fn("resolveTailscaleAdvertisedEndpoints")(
   function* (input: {
     readonly port: number;
@@ -195,7 +211,19 @@ export const resolveTailscaleAdvertisedEndpoints = Effect.fn("resolveTailscaleAd
 
     return Option.match(magicDnsEndpoint, {
       onNone: () => ipEndpoints,
-      onSome: (endpoint) => [...ipEndpoints, endpoint],
+      onSome: (endpoint) => {
+        // Only an answering HTTPS endpoint proves that Serve holds the port; Serve may be enabled
+        // in the settings and still not be running.
+        const servesBackendPort =
+          endpoint.status === "available" &&
+          (input.servePort ?? DEFAULT_TAILSCALE_SERVE_PORT) === input.port;
+        return [
+          ...(servesBackendPort
+            ? withholdTailscaleIpEndpointsServedAsHttps(ipEndpoints)
+            : ipEndpoints),
+          endpoint,
+        ];
+      },
     });
   },
 );

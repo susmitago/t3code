@@ -96,4 +96,42 @@ describe("tailscale endpoint provider", () => {
       assert.deepEqual(yield* magicDnsStatus("another-server"), ["unavailable"]);
     }).pipe(Effect.provide(layerUnusedTailscaleExternalServices)),
   );
+
+  it.effect("withholds the Tailscale IP endpoint while Serve answers HTTPS on the same port", () =>
+    Effect.gen(function* () {
+      const statuses = (input: { port: number; servePort?: number; httpsAnswers: boolean }) =>
+        resolveTailscaleAdvertisedEndpoints({
+          port: input.port,
+          serveEnabled: true,
+          ...(input.servePort === undefined ? {} : { servePort: input.servePort }),
+          networkInterfaces: {
+            tailscale0: [{ address: "100.74.126.34", family: "IPv4", internal: false }],
+          },
+          statusJson: `{"Self":{"DNSName":"desktop.example.ts.net.","TailscaleIPs":["100.74.126.34"]}}`,
+          probe: () => Effect.succeed(input.httpsAnswers),
+        }).pipe(
+          Effect.map((endpoints) =>
+            endpoints.map((endpoint) => [endpoint.label, endpoint.status] as const),
+          ),
+        );
+
+      assert.deepEqual(yield* statuses({ port: 3773, servePort: 3773, httpsAnswers: true }), [
+        ["Tailscale IP", "unavailable"],
+        ["Tailscale HTTPS", "available"],
+      ]);
+      // Serve's default port counts too.
+      assert.deepEqual(yield* statuses({ port: 443, httpsAnswers: true }), [
+        ["Tailscale IP", "unavailable"],
+        ["Tailscale HTTPS", "available"],
+      ]);
+      assert.deepEqual(yield* statuses({ port: 3773, httpsAnswers: true }), [
+        ["Tailscale IP", "available"],
+        ["Tailscale HTTPS", "available"],
+      ]);
+      assert.deepEqual(yield* statuses({ port: 3773, servePort: 3773, httpsAnswers: false }), [
+        ["Tailscale IP", "available"],
+        ["Tailscale HTTPS", "unavailable"],
+      ]);
+    }).pipe(Effect.provide(layerUnusedTailscaleExternalServices)),
+  );
 });
